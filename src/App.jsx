@@ -21,6 +21,7 @@ export default function InteractiveStampPad() {
   const [rotation, setRotation] = useState({ x: 55, y: -15 });
   const [activeCard, setActiveCard] = useState(null);
   const [isStampAnimating, setIsStampAnimating] = useState(false);
+  const [targetCardIndex, setTargetCardIndex] = useState(null);
   
   const isDragging = useRef(false);
   const previousPos = useRef({ x: 0, y: 0 });
@@ -189,6 +190,53 @@ export default function InteractiveStampPad() {
           }
         `}
       </style>
+      
+      {isStampAnimating && targetCardIndex !== null && (() => {
+        const col = targetCardIndex % 3;
+        const row = Math.floor(targetCardIndex / 3);
+        
+        // --- Card position on the back face (360x220 element) ---
+        // Back face has p-[16px] → inner 328x188
+        // Grid inside has p-1.5 (6px) and gap-1.5 (6px), 3 cols × 4 rows
+        const cardW = (328 - 12 - 12) / 3;  // ≈101.33 (inner width minus grid padding minus gaps)
+        const cardH = (188 - 12 - 18) / 4;  // ≈39.5  (inner height minus grid padding minus gaps)
+        const cardCX = 16 + 6 + col * (cardW + 6) + cardW / 2;  // 72.67, 180, 287.33
+        const cardCY = 16 + 6 + row * (cardH + 6) + cardH / 2;  // 41.75, 87.25, 132.75, 178.25
+        
+        // --- Transform chain to get card world position ---
+        // Back face: rotateX(180deg) with origin at center (180, 110)
+        //   (bx, by) → (bx, 220 - by)  in lid local space
+        // Lid pivot: origin-top (180, 0), translateZ(2px) rotateX(90deg)
+        //   (lx, ly) → world (lx, 0, ly + 2)
+        // However, a positive 90deg rotateX swings +Y to +Z.
+        // So the lid bottom (Y=220) goes to Z=+220 (towards viewer).
+        
+        // Translation deltas from stamp center (180, 110, 0):
+        const dx = cardCX - 180;
+        const targetZ = 222 - cardCY;  // POSITIVE Z (lid opens towards viewer)
+        
+        // rotateX(-90deg) makes rubber face upward (-Y) toward card surface (which faces down +Y)
+        const liftZ = 80;
+        const hoverDY = -150;   // hover above card surface
+        const pressDY = -110;   // press rubber onto card surface
+
+        return (
+          <style>
+            {`
+              @keyframes stampToCard_${targetCardIndex} {
+                0%   { transform: translateZ(0px) rotateX(0deg); }
+                15%  { transform: translateZ(${liftZ}px) rotateX(0deg); }
+                35%  { transform: translateX(${dx}px) translateY(${hoverDY}px) translateZ(${targetZ}px) rotateX(-90deg); }
+                45%  { transform: translateX(${dx}px) translateY(${pressDY}px) translateZ(${targetZ}px) rotateX(-90deg); }
+                55%  { transform: translateX(${dx}px) translateY(${pressDY}px) translateZ(${targetZ}px) rotateX(-90deg); }
+                65%  { transform: translateX(${dx}px) translateY(${hoverDY}px) translateZ(${targetZ}px) rotateX(-90deg); }
+                85%  { transform: translateZ(${liftZ}px) rotateX(0deg); }
+                100% { transform: translateZ(0px) rotateX(0deg); }
+              }
+            `}
+          </style>
+        );
+      })()}
 
       <div className="absolute top-10 text-gray-400 font-medium tracking-wide pointer-events-none">
         Click and drag to rotate in 3D
@@ -281,8 +329,11 @@ export default function InteractiveStampPad() {
                   transformStyle: 'preserve-3d',
                   opacity: isOpen ? 1 : 0,
                   transform: isOpen 
-                    ? (isStampAnimating ? 'translateZ(50px) rotateX(-5deg)' : 'translateZ(0px)') 
+                    ? (isStampAnimating && targetCardIndex === null ? 'translateZ(50px) rotateX(-5deg)' : 'translateZ(0px)') 
                     : 'translateZ(90px)',
+                  animation: isStampAnimating && targetCardIndex !== null 
+                    ? `stampToCard_${targetCardIndex} 2.5s cubic-bezier(0.4, 0, 0.2, 1) forwards` 
+                    : 'none'
                 }}
               >
                 <div 
@@ -387,16 +438,18 @@ export default function InteractiveStampPad() {
                           clearTimeout(stampAnimTimeoutRef.current);
                         }
                         
+                        setTargetCardIndex(i);
                         setIsStampAnimating(true);
                         
+                        // Open modal at the end of the 2500ms animation (after stamp returns to base)
+                        setTimeout(() => {
+                          setActiveCard(card);
+                        }, 2500);
+
                         stampAnimTimeoutRef.current = setTimeout(() => {
                           setIsStampAnimating(false);
-                          
-                          // Wait for the 700ms descent transition to finish, then show the card content
-                          setTimeout(() => {
-                            setActiveCard(card);
-                          }, 700);
-                        }, 500);
+                          setTargetCardIndex(null);
+                        }, 2500);
                      }}
                    >
                       {/* Lucide React Icon */}
